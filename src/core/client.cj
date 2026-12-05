@@ -183,6 +183,12 @@ public class ZlibClient <: Resource & ToString {
         if (!config.httpProxy.isEmpty()) {
             builder.httpProxy(config.httpProxy)
         }
+        // 抓包代理（HTTPS MITM）用：显式信任代理根证书；生产环境两个开关都空/false
+        if (config.trustAllCertificates) {
+            builder.tls(TlsOptions.trustAll())
+        } else if (!config.caPem.isEmpty()) {
+            builder.tls(TlsOptions.customCa(config.caPem))
+        }
         // 统一异常类型：构造 HttpClient 失败也包成 ZlibError
         try {
             builder.build()
@@ -741,6 +747,13 @@ public class ZlibClientConfig <: ToString {
      * `read data timeout`），下载单独用更宽松的超时。
      */
     public var downloadTimeout: Duration = Duration.minute * 5
+    /**
+     * 调试用：自定义 CA（PEM 文本）。抓包代理开启 HTTPS 解密后，客户端必须信任
+     * 代理自己的根证书；生产环境留空，走系统 CA。
+     */
+    public var caPem: String = ""
+    /** 调试用：信任所有证书（仅抓包/自签名调试，生产必须 false）。 */
+    public var trustAllCertificates: Bool = false
 
     public init() {}
 
@@ -756,6 +769,8 @@ public class ZlibClientConfig <: ToString {
         cloned.autoRetry = autoRetry
         cloned.maxAttempts = maxAttempts
         cloned.downloadTimeout = downloadTimeout
+        cloned.caPem = caPem
+        cloned.trustAllCertificates = trustAllCertificates
         cloned
     }
 
