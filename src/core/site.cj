@@ -50,6 +50,11 @@ public class ZlibSites {
     private var lastRefreshAtValue: Int64 = 0
     /** 累计成功/尝试的刷新次数（便于日志与排查）。 */
     private var refreshCountValue: Int64 = 0
+    /** 站点变化监听器：(oldUrl, newUrl) -> Unit。 */
+    private var siteChangeListeners: ArrayList<(Int64, (String, String) -> Unit)> =
+        ArrayList<(Int64, (String, String) -> Unit)>()
+    /** 下一个监听器 id（自增，用于注销）。 */
+    private var nextSiteChangeListenerId: Int64 = 1
 
     /**
      * @param customUrl 初始自定义站（优先使用）
@@ -129,15 +134,56 @@ public class ZlibSites {
     }
 
     /**
+     * 订阅站点变化。
+     *
+     * 回调参数为 `(旧地址, 新地址)`，只在地址真的变化时触发（同址 adopt 不触发）。
+     * 回调在**触发换站的线程**上同步执行，可能在后台请求线程里；UI 项目请自行
+     * post 回主线程，不要在回调里直接改 UI。回调抛出的异常会被吞掉，不影响换站。
+     *
+     * @return 监听器 id，用于 [removeSiteChangeListener]
+     */
+    public func addSiteChangeListener(listener: (String, String) -> Unit): Int64 {
+        synchronized(mutex) {
+            let id = nextSiteChangeListenerId
+            nextSiteChangeListenerId += 1
+            siteChangeListeners.add((id, listener))
+            id
+        }
+    }
+
+    /** 注销一个站点变化监听器；返回是否找到并移除。 */
+    public func removeSiteChangeListener(id: Int64): Bool {
+        synchronized(mutex) {
+            for (index in 0..siteChangeListeners.size) {
+                if (siteChangeListeners[index][0] == id) {
+                    siteChangeListeners.remove(at: index)
+                    return true
+                }
+            }
+            false
+        }
+    }
+
+    /** 清空所有站点变化监听器（测试/热重载场景用）。 */
+    public func clearSiteChangeListeners(): Unit {
+        synchronized(mutex) {
+            siteChangeListeners.clear()
+        }
+    }
+
+    /**
      * 覆盖当前自定义站。
      *
      * 自动换站与手动切换都走这里；调用方也可在持久化后重启时用
      * `ZlibClient.createWithSites(...)` 恢复。
      */
     public func adopt(host: ZlibHost): Unit {
-        synchronized(mutex) {
+        let previous = synchronized(mutex) {
+            let old = customUrlValue
             customUrlValue = host.url
+            old
         }
+        notifySiteChanged(previous, host.url)
     }
 
     /** 覆盖当前自定义站（字符串形式，内部会规范化）。 */
@@ -148,6 +194,29 @@ public class ZlibSites {
     /** 手动指定自定义站（等价于 `adoptUrl`，语义更明确）。 */
     public func setCustomUrl(url: String): Unit {
         adoptUrl(url)
+    }
+
+    /**
+     * 通知站点变化。
+     *
+     * 必须**在锁外**调用监听器：监听器可能立刻回调 `currentSiteUrl()` / 再触发
+     * 换站，如果在 `synchronized(mutex)` 里执行会重入死锁。先复制监听器列表，
+     * 避免回调期间增删监听器导致迭代失效。
+     */
+    private func notifySiteChanged(oldUrl: String, newUrl: String): Unit {
+        if (oldUrl == newUrl) {
+            return
+        }
+        let listeners = synchronized(mutex) {
+            siteChangeListeners.toArray()
+        }
+        for (entry in listeners) {
+            try {
+                entry[1](oldUrl, newUrl)
+            } catch (_: Exception) {
+                // 监听器自己的异常不能影响换站主流程
+            }
+        }
     }
 
     /** 手动替换种子站（空串表示关闭自动换站）。 */

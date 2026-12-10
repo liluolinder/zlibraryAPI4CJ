@@ -295,6 +295,21 @@ public class ZlibClient <: Resource & ToString {
     }
 
     /**
+     * 订阅站点变化（自动换站 / 手动 setCustomSite 都会触发）。
+     *
+     * 回调参数 `(旧地址, 新地址)`；同址不触发。回调可能在后台请求线程执行，
+     * UI 应用请 post 回主线程。返回监听器 id，用于取消订阅。
+     */
+    public func addSiteChangeListener(listener: (String, String) -> Unit): Int64 {
+        sitesValue.addSiteChangeListener(listener)
+    }
+
+    /** 取消站点变化订阅；返回是否找到并移除。 */
+    public func removeSiteChangeListener(id: Int64): Bool {
+        sitesValue.removeSiteChangeListener(id)
+    }
+
+    /**
      * 立即向种子站换一次地址（带冷却窗口，`force` 可跳过）。
      *
      * 自动重试内部也用它；返回值表示本轮是否真的换到了新地址。

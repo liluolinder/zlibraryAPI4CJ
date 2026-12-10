@@ -472,6 +472,8 @@ println(client.isClosed())       // true
 | `setCustomSite(url: String)` | `Unit` | 手动覆盖当前自定义站（立即生效，原客户端也变） |
 | `currentSiteUrl()` | `String` | 当前实际使用的站点地址 |
 | `refreshSite(force!: Bool = false)` | `Bool` | 立即向种子站换一次地址；`force` 跳过冷却窗口；无种子站/冷却中返回 `false` |
+| `addSiteChangeListener(listener: (String, String) -> Unit)` | `Int64` | 订阅站点变化，返回监听器 id |
+| `removeSiteChangeListener(id: Int64)` | `Bool` | 取消订阅 |
 | `withSites(value: ZlibSites)` | `ZlibClient` | 派生客户端并整体替换站点管理器 |
 
 ```cangjie
@@ -492,6 +494,19 @@ try {
     println(snapshot)
 } finally {
     client.close()
+}
+```
+
+订阅站点变化：
+
+```cangjie
+let id = client.addSiteChangeListener({ oldUrl: String, newUrl: String =>
+    // 可能在后台请求线程触发；UI 项目请 post 回主线程再刷新界面
+    println("站点变化：${oldUrl} -> ${newUrl}")
+})
+// 不再需要时注销
+if (!client.removeSiteChangeListener(id)) {
+    println("监听器已不存在")
 }
 ```
 
@@ -672,6 +687,9 @@ public init(customUrl!: String, seed!: String = "",
 | `setSeedUrl(seed: String)` | `Unit` | 替换种子站（空串 = 关闭自动换站） |
 | `beginRefresh(force!: Bool = false)` | `Bool` | 申请一次刷新许可（带冷却窗口）；`force` 跳过冷却 |
 | `snapshot()` | `ZlibSiteSnapshot` | 当前状态的不可变快照（日志/持久化/诊断） |
+| `addSiteChangeListener(listener: (String, String) -> Unit)` | `Int64` | 订阅站点变化，返回监听器 id |
+| `removeSiteChangeListener(id: Int64)` | `Bool` | 注销监听器 |
+| `clearSiteChangeListeners()` | `Unit` | 清空全部监听器（测试/热重载用） |
 | `withCustomUrl(url: String)` | `ZlibSites` | 派生副本：换自定义站，种子站与策略沿用，刷新时间清零 |
 | `withSeed(seed: String)` | `ZlibSites` | 派生副本：换种子站 |
 | `toString()` | `String` | `ZlibSites(custom=..., seed=..., refreshCount=...)` |
@@ -693,6 +711,13 @@ println(sites.hasSeed())          // true
 sites.setCustomUrl("https://another-mirror.example")
 println(sites.current().url)      // https://another-mirror.example
 
+// 订阅站点变化：自动换站 / 手动 setCustomUrl 都会触发
+let listenerId = sites.addSiteChangeListener({ oldUrl: String, newUrl: String =>
+    println("站点变化：${oldUrl} -> ${newUrl}")
+})
+sites.setCustomUrl("https://next-mirror.example")   // 触发一次
+println(sites.removeSiteChangeListener(listenerId)) // true
+
 // 派生独立副本（不影响原实例）
 let moved = sites.withCustomUrl("https://third-mirror.example")
 let reseeded = sites.withSeed("https://seed3.example")
@@ -703,6 +728,10 @@ println("${moved.current().url} / ${reseeded.seedUrl()}")
 
 - 地址会走 `ZlibHost.of` 规范化（去尾部 `/`、去误加的 `/eapi`）；空串种子站表示关闭自动换站；
 - `seedUrl()` 返回的是**副本字符串**，改它不会影响管理器；
+- 监听器只在地址**真的变化**时触发（同址 `adopt` 不触发）；
+- 回调在触发换站的线程同步执行（可能是后台请求线程），UI 项目请 `postToUi`；
+  回调异常会被吞掉，不影响换站主流程；
+- 监听器是**实例级**的：`withCustomUrl` / `withSeed` 派生出的副本不复制监听器；
 - 派生出的 `withCustomUrl` / `withSeed` 是**独立实例**，刷新时间清零；
 - `ZlibSites` 的可变性是**受控的**：只有地址/种子/刷新状态可变，
   凭证与配置仍在客户端上保持不可变。

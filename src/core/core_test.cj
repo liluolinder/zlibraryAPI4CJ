@@ -472,6 +472,40 @@ class ZlibSitesTest {
         @Expect(sites.snapshot().fallbackToSeed, false)
         @Expect(sites.toString().contains("a.com"), true)
     }
+
+    @TestCase
+    func testSiteChangeListener(): Unit {
+        let sites = ZlibSites(customUrl: "https://a.com")
+        let events = ArrayList<String>()
+        let id = sites.addSiteChangeListener({ old: String, new: String =>
+            events.add("${old}->${new}")
+        })
+        @Expect(id > 0, true)
+        sites.adopt(ZlibHost.of("https://b.com"))
+        @Expect(events.size, 1)
+        @Expect(events[0], "https://a.com->https://b.com")
+        // 同址不触发
+        sites.adopt(ZlibHost.of("https://b.com"))
+        @Expect(events.size, 1)
+        // 手动注销后不再触发
+        @Expect(sites.removeSiteChangeListener(id), true)
+        @Expect(sites.removeSiteChangeListener(id), false)
+        sites.adopt(ZlibHost.of("https://c.com"))
+        @Expect(events.size, 1)
+        sites.clearSiteChangeListeners()
+    }
+
+    @TestCase
+    func testSiteChangeListenerExceptionIsIsolated(): Unit {
+        let sites = ZlibSites(customUrl: "https://a.com")
+        let _ = sites.addSiteChangeListener({ _old: String, _new: String =>
+            throw Exception("listener boom")
+        })
+        // 监听器抛异常不能阻止换站
+        sites.adopt(ZlibHost.of("https://b.com"))
+        @Expect(sites.current().url, "https://b.com")
+        sites.clearSiteChangeListeners()
+    }
 }
 
 @Test
