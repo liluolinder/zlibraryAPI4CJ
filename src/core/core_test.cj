@@ -331,6 +331,40 @@ class TextTest {
         @Expect(truncateBytesSafe("abc", 10), "abc")
         @Expect(truncateBytesSafe("abc", 0, suffix: ""), "")
     }
+
+    @TestCase
+    func testPlainTextStripsTags(): Unit {
+        @Expect(plainText("<p>Hello <b>world</b></p>"), "Hello world")
+        @Expect(plainText("普通中文"), "普通中文")
+        @Expect(plainText(""), "")
+        // 自闭合与带属性的标签
+        @Expect(plainText("<a href=\"x\">link</a>"), "link")
+        @Expect(plainText("a<br/>b"), "a\nb")
+    }
+
+    @TestCase
+    func testPlainTextDecodesEntities(): Unit {
+        @Expect(plainText("A &amp; B"), "A & B")
+        @Expect(plainText("&lt;tag&gt;"), "<tag>")
+        @Expect(plainText("&quot;q&quot;"), "\"q\"")
+        @Expect(plainText("it&#39;s"), "it's")
+        @Expect(plainText("a&nbsp;b"), "a b")
+        // 未知实体与未闭合实体原样保留，不能吞内容
+        @Expect(plainText("x &weird; y"), "x &weird; y")
+        @Expect(plainText("x &amp"), "x &amp")
+    }
+
+    @TestCase
+    func testPlainTextKeepsParagraphs(): Unit {
+        // 服务端简介实测是 <p> 分段，必须保留换行，否则整段挤成一坨
+        @Expect(plainText("<p>a</p><p>b</p>"), "a\nb")
+        @Expect(plainText("<div>x</div><br/>y"), "x\ny")
+        // 连续空段合并，不产生大段空行
+        @Expect(plainText("<p></p><p>only</p>"), "only")
+        @Expect(plainText("<p>a</p><p></p><p>b</p>"), "a\nb")
+        // 首尾由标签产生的空白要去掉
+        @Expect(plainText("<p> a </p>"), "a")
+    }
 }
 
 @Test

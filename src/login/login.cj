@@ -13,6 +13,25 @@ private let RESEND_CONFIRMATION_PATH: String = "/user/email/confirmation/resend"
 private let TOKEN_SIGN_IN_PATH: String = "/user/token-sign-in"
 
 /**
+ * 邮箱脱敏：日志里不落完整地址（`ab***@example.com`）。
+ *
+ * 登录日志是排查「账号为什么登不上」的第一手材料，但邮箱属于个人信息，
+ * 不脱敏会让日志文件本身变成泄露源。
+ */
+private func maskEmail(email: String): String {
+    match (email.indexOf("@")) {
+        case Some(at) =>
+            let head = if (at <= 2) {
+                "***"
+            } else {
+                "${email[0..2]}***"
+            }
+            "${head}${email[at..email.size]}"
+        case None => "***"
+    }
+}
+
+/**
  * 一次成功登录的结果。
  *
  * 为什么要把「用户资料」和「凭证」一起返回，而不是只返回凭证：
@@ -89,10 +108,13 @@ public class LoginApi {
      */
     public static func login(client: ZlibClient, email: String, password: String,
         siteLanguage!: ?String = None): LoginResult {
+        let log = client.moduleLogger("login")
+        log.info("邮箱密码登录", [("email", maskEmail(email))])
         let form: Array<(String, String)> = [("email", email), ("password", password)]
         let user = client.postFormObject(LOGIN_PATH, "user", form) { obj =>
             ZlibUser.fromJsonObject(obj)
         }
+        log.info("登录成功", [("userId", "${user.id}"), ("name", user.name)])
         LoginResult(user, credentialOf(user, siteLanguage))
     }
 

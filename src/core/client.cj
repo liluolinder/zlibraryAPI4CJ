@@ -3,6 +3,7 @@ package zlibraryAPI4CJ.core
 import std.collection.*
 import std.fs.*
 import stdx.encoding.json.*
+import stdx.log.*
 import linderHttp.*
 
 /**
@@ -314,22 +315,39 @@ public class ZlibClient <: Resource & ToString {
      *
      * 自动重试内部也用它；返回值表示本轮是否真的换到了新地址。
      * 失败的诊断信息在 `client.sites.snapshot()` 里（刷新次数、上次时间）。
+     *
+     * **只有换站成功才开启冷却**：失败的探测不占用冷却窗口，否则当前站彻底
+     * 连不上时，冷却会被一次次无效探测点亮，种子站反而永远轮不到被询问。
+     *
+     * @param transportFailure 已知本次失败是传输层（连接超时/DNS）导致，
+     *        此时跳过对当前站的跳转探测，直接问种子站
      */
-    public func refreshSite(force!: Bool = false): Bool {
+    public func refreshSite(force!: Bool = false, transportFailure!: Bool = false): Bool {
         ensureOpen()
         if (!sitesValue.hasSeed()) {
             return false
         }
         if (!sitesValue.beginRefresh(force: force)) {
+            logger.warn("换站处于冷却窗口，本次不探测种子站",
+                ("interval", "${sitesValue.refreshInterval().toSeconds()}s"))
             return false
         }
         // 顺序：当前站 3xx → 种子站 3xx → （可选）种子站本身；都失败返回 None
-        let refreshed = planSiteRefresh(sitesValue.current().url, sitesValue.seedUrl(),
-            { url => probeSite(url, timeoutSeconds: 5) },
-            sitesValue.fallbackToSeed())
+        let currentUrl = sitesValue.current().url
+        let seedUrl = sitesValue.seedUrl()
+        let refreshed = planSiteRefresh(currentUrl, seedUrl,
+            { url =>
+                let probed = probeSite(url, timeoutSeconds: 5)
+                logger.debug("站点探测结果", ("url", url), ("status", "${probed.status}"),
+                    ("redirect", "${probed.isRedirect}"), ("location", probed.location))
+                probed
+            },
+            sitesValue.fallbackToSeed(),
+            currentFailedAtTransport: transportFailure)
         match (refreshed) {
             case Some(host) =>
                 sitesValue.adopt(host)
+                sitesValue.markRefreshed()
                 return true
             case None => return false
         }
@@ -558,24 +576,51 @@ public class ZlibClient <: Resource & ToString {
         let attempts = attemptLimit()
         var attempt: Int64 = 1
         var lastError: ?Exception = None
+        // 本次失败是否属于传输层（连接超时/DNS/连不上）：
+        // 是的话当前站不可能再回 3xx，换站时跳过对它的探测，省掉一次必然超时的等待
+        var transportFailure = false
+        // 一次 execute 只取一次 logger（属性每次访问都会新建实例）
+        let log = logger
         while (attempt <= attempts) {
             let host = sitesValue.current()
             ensureCredentialCookies()
+            // 开始请求 / 成功 都由这里统一打点：所有 eapi、papi 请求都经过 execute
+            let requestUrl = if (path.startsWith("/")) {
+                "${host.url}${path}"
+            } else {
+                "${host.url}/${path}"
+            }
+            log.info("开始请求", ("attempt", "${attempt}/${attempts}"), ("url", requestUrl))
             try {
-                return operation(host)
+                let result = operation(host)
+                log.info("请求成功", ("attempt", "${attempt}/${attempts}"), ("url", requestUrl))
+                return result
             } catch (err: ZlibError) {
                 lastError = err
+                transportFailure = isTransportError(err)
+                log.error("请求失败",
+                    ("attempt", "${attempt}/${attempts}"), ("url", requestUrl),
+                    ("retryable", "${shouldSwitchSite(err.kind)}"),
+                    ("transport", "${transportFailure}"),
+                    ("reason", describeCause(err)))
                 if (!refreshOnFailure || !shouldSwitchSite(err.kind) || attempt >= attempts) {
                     throw err
                 }
             } catch (err: HttpError) {
                 lastError = err
+                transportFailure = true
+                log.error("请求失败",
+                    ("attempt", "${attempt}/${attempts}"), ("url", requestUrl),
+                    ("transport", "true"), ("retryable", "${err.isRetryable()}"),
+                    ("reason", err.describe()))
                 if (attempt >= attempts) {
                     break
                 }
             } catch (err: Exception) {
                 // 本地文件系统错误：重试没有意义，直接终止并归类为 Io
                 if (err is FSException) {
+                    log.error("请求失败（本地文件系统）",
+                        ("url", requestUrl), ("reason", err.message))
                     throw ZlibError.wrapUnhandled(path, err)
                 }
                 // 兜底重试：LinderHttp 偶尔把底层 stdx 异常直接漏到外层
@@ -583,13 +628,17 @@ public class ZlibClient <: Resource & ToString {
                 // 这类本质仍是传输失败，按瞬时故障重试（并换站），
                 // 否则一次网络抖动就会让业务调用直接失败。
                 lastError = err
+                transportFailure = true
+                log.error("请求失败（未包装异常）",
+                    ("attempt", "${attempt}/${attempts}"), ("url", requestUrl),
+                    ("reason", err.message))
                 if (attempt >= attempts) {
                     break
                 }
             }
             attempt++
             if (refreshOnFailure && attempt <= attempts) {
-                tryRefreshSite()
+                tryRefreshSite(transportFailure: transportFailure)
             }
         }
         let last = lastError.getOrThrow()
@@ -600,11 +649,95 @@ public class ZlibClient <: Resource & ToString {
     }
 
     /** 失败后尝试换站（无种子站或处于冷却窗口时静默跳过）。 */
-    private func tryRefreshSite(): Unit {
+    private func tryRefreshSite(transportFailure!: Bool = false): Unit {
         if (!sitesValue.hasSeed()) {
+            logger.warn("未配置种子站，跳过换站，将在原站重试")
             return
         }
-        let _ = refreshSite()
+        let snapshotBefore = sitesValue.snapshot()
+        let switched = refreshSite(transportFailure: transportFailure)
+        let after = sitesValue.snapshot()
+        if (switched) {
+            logger.info("换站成功，后续请求改用新站",
+                ("from", snapshotBefore.currentUrl), ("to", after.currentUrl),
+                ("seed", after.seedUrl), ("refreshCount", "${after.refreshCount}"))
+        } else {
+            logger.warn("换站失败，仍停留在原站重试",
+                ("current", after.currentUrl), ("seed", after.seedUrl),
+                ("refreshCount", "${after.refreshCount}"))
+        }
+    }
+
+    /**
+     * 该 `ZlibError` 是否属于**传输层**失败（连不上、DNS、超时）。
+     *
+     * 只有这类失败才可能「换个域名就好了」；业务错误（书不存在、未登录）
+     * 换站毫无意义。判断依据是底层 `cause` 里的 `HttpError`——LinderHttp 把
+     * DNS/连接/超时都归在它下面，`status == 0` 的响应则来自 `httpStatus`。
+     */
+    private func isTransportError(err: ZlibError): Bool {
+        if (err.status == 0 && err.kind == ZlibErrorKind.Cangjie) {
+            return true
+        }
+        match (err.cause) {
+            case Some(value) =>
+                match (value) {
+                    case http: HttpError => http.isRetryable()
+                    case _ => false
+                }
+            case None => false
+        }
+    }
+
+    /**
+     * 本客户端用的 logger：模块固定为 `client`。
+     *
+     * 落点与级别由 [ZlibLogger] 统一决定（全局一个开关）；`configValue.loggingEnabled`
+     * 只是**单个客户端**的额外关闭开关（例如一个只做后台预热的客户端不该刷日志）。
+     */
+    public prop logger: Logger {
+        get() {
+            if (!configValue.loggingEnabled) {
+                let silenced = ZlibLogger.forModule("client")
+                silenced.level = LogLevel.OFF
+                return silenced
+            }
+            ZlibLogger.forModule("client")
+        }
+    }
+
+    /**
+     * 取一个带指定模块名的 logger，供业务子包打点。
+     *
+     * 请求级日志（开始/成功/失败）由 [execute] 统一输出，模块名固定是 `client`；
+     * 业务层的语义日志（如「登录成功」「搜索命中 12 条」）用这个方法带上自己的
+     * 模块名，便于在日志里区分来源：
+     *
+     * ```cangjie
+     * client.moduleLogger("login").info("登录成功", ("userId", "${user.id}"))
+     * ```
+     *
+     * 同样遵守 `loggingEnabled` 的单客户端开关。
+     */
+    public func moduleLogger(module: String): Logger {
+        let entry = ZlibLogger.forModule(module)
+        if (!configValue.loggingEnabled) {
+            entry.level = LogLevel.OFF
+        }
+        entry
+    }
+
+    /** 把 ZlibError 的底层 cause 压成一行，便于日志定位（原始异常可能是 HttpError）。 */
+    private func describeCause(err: ZlibError): String {
+        match (err.cause) {
+            case Some(value) =>
+                match (value) {
+                    case http: HttpError => "HttpError(retryable=${http.isRetryable()})" +
+                        " ${http.describe()}"
+                    case other: Exception => "Exception ${other.message}"
+                }
+            case None => "none"
+        }
     }
 
     // ---------- 内部工具 ----------
@@ -769,6 +902,19 @@ public class ZlibClientConfig <: ToString {
     public var caPem: String = ""
     /** 调试用：信任所有证书（仅抓包/自签名调试，生产必须 false）。 */
     public var trustAllCertificates: Bool = false
+    /**
+     * 本客户端是否输出日志；默认 `true`。
+     *
+     * 这是**单个客户端**的开关，全局开关在 [ZlibLogger]：后者决定「往哪写、写到什么级别」，
+     * 这里只决定「这个客户端参不参与」。典型用法是给后台预热之类的客户端单独关掉，
+     * 免得它把宿主的日志刷满。
+     *
+     * ```cangjie
+     * let quiet = ZlibClientConfig()
+     * quiet.loggingEnabled = false
+     * ```
+     */
+    public var loggingEnabled: Bool = true
 
     public init() {}
 
@@ -786,6 +932,7 @@ public class ZlibClientConfig <: ToString {
         cloned.downloadTimeout = downloadTimeout
         cloned.caPem = caPem
         cloned.trustAllCertificates = trustAllCertificates
+        cloned.loggingEnabled = loggingEnabled
         cloned
     }
 

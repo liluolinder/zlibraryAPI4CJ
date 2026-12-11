@@ -239,6 +239,11 @@ public class ZlibSites {
      * 很常见；如果每个失败都去查种子站，就等于对种子站发起 DDoS。
      * 返回 `false` 表示处于冷却期，本次不刷新（重试会直接用当前地址）。
      *
+     * **冷却只由「成功换站」开启**（见 `markRefreshed`）：这里只登记一次尝试，
+     * 不改 `lastRefreshAt`。否则当前站彻底连不上时，每次探测都耗时数秒却
+     * 换不到地址，却已经把冷却窗口点亮，导致后续失败请求**根本轮不到探测种子站**
+     * ——实测就表现为「一直不请求种子站」。
+     *
      * @param force 忽略冷却窗口（手动刷新用）
      */
     public func beginRefresh(force!: Bool = false): Bool {
@@ -246,11 +251,22 @@ public class ZlibSites {
             let now = nowMillis()
             let intervalMillis = refreshIntervalValue.toSeconds() * 1000
             if (force || lastRefreshAtValue == 0 || now - lastRefreshAtValue >= intervalMillis) {
-                lastRefreshAtValue = now
                 refreshCountValue++
                 return true
             }
             false
+        }
+    }
+
+    /**
+     * 登记一次**成功**的换站，开启冷却窗口。
+     *
+     * 与 `beginRefresh` 分开是刻意的：失败的探测不占用冷却，保证下一次失败
+     * 仍有机会去问种子站。
+     */
+    public func markRefreshed(): Unit {
+        synchronized(mutex) {
+            lastRefreshAtValue = nowMillis()
         }
     }
 
@@ -329,20 +345,31 @@ public class ZlibSiteSnapshot <: ToString {
  * 2. 当前站不是跳转（真失败）→ 退回**种子站**，同样探测它的 3xx `Location`；
  * 3. 种子站也失败 → 返回 `None`，由调用方抛错。
  *
+ * **连接层失败直接换站**：当前站探测返回 `status == 0`（DNS/连不上/超时）时，
+ * 它不可能再给出 `Location`，所以跳过对它的探测直接问种子站。这一步能省掉
+ * 一次必然超时的探测（实测每次空等 5 秒），也避免「探测把冷却窗口吃掉、
+ * 种子站反而没被问」的副作用。
+ *
  * @param currentUrl 当前站（请求失败的那个）
  * @param seed 种子站（空 = 未配置）
  * @param probe 站点探测（不跟随重定向；生产实现是 `probeSite`）
  * @param fallbackToSeed 种子站可达但没有跳转时，是否直接用种子站本身
+ * @param currentFailedAtTransport 已知当前站是**传输层**失败（连接超时等），
+ *        不必再探测它的跳转。`false` 表示原因未知，仍需探测。
  */
 public func planSiteRefresh(currentUrl: String, seed: String,
     probe: (String) -> ZlibProbe,
-    fallbackToSeed: Bool): ?ZlibHost {
+    fallbackToSeed: Bool,
+    currentFailedAtTransport!: Bool = false): ?ZlibHost {
     // 1) 当前站是跳转入口 → 用它的 Location
-    let currentProbe = probe(currentUrl)
-    if (currentProbe.isRedirect && !currentProbe.location.isEmpty()) {
-        return Some(ZlibHost.of(currentProbe.location))
+    //    已知传输层失败时跳过这次探测：连不上就绝无 Location，纯属空等超时
+    if (!currentFailedAtTransport) {
+        let currentProbe = probe(currentUrl)
+        if (currentProbe.isRedirect && !currentProbe.location.isEmpty()) {
+            return Some(ZlibHost.of(currentProbe.location))
+        }
     }
-    // 2) 当前站不是跳转 → 退到种子站
+    // 2) 当前站不是跳转（或已知连不上）→ 退到种子站
     let seedText = seed.trimAscii()
     if (seedText.isEmpty()) {
         return None

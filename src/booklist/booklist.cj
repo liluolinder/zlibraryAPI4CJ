@@ -17,7 +17,7 @@ public class BooklistApi {
      * 接口：`GET /papi/booklist/get-page/{page}?order=…&searchQuery=…&color=…&access=…`
      *
      * @param page 页码（从 1 开始）
-     * @param order 排序：`popular`（默认）/ `newest` / …（服务端定义，原样透传）
+     * @param order 排序：`popular`（最受欢迎）/ `date_created`（新品） / `date_updated`（最新更新）/`bestmatch`（最吻合）
      * @param searchQuery 搜索关键词；空串表示不按关键词过滤
      * @param color 配色筛选（`all` 或具体颜色编号）
      * @param access `public`（默认）/ `private`（需登录）

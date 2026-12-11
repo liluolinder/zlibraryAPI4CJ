@@ -51,10 +51,17 @@ public class SearchApi {
         extensions!: Array<String> = Array<String>(), order!: ?String = None,
         page!: Int64 = 1, limit!: Int64 = 20): BookPage {
         let path = "/book/search"
+        let log = client.moduleLogger("search")
+        log.info("开始搜索", [("keyword", message), ("page", "${page}"), ("limit", "${limit}")])
         let form = searchForm(message, yearFrom: yearFrom, yearTo: yearTo,
             languages: languages, extensions: extensions, order: order, page: page,
             limit: limit)
-        BookPage.fromJsonObject(client.postFormEnvelope(path, form).unwrap(path: path))
+        let pageResult = BookPage.fromJsonObject(
+            client.postFormEnvelope(path, form).unwrap(path: path))
+        log.info("搜索完成", [("keyword", message),
+            ("count", "${pageResult.books.size}"),
+            ("totalItems", "${pageResult.pagination.totalItems}")])
+        pageResult
     }
 
     /**
