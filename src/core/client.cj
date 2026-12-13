@@ -290,6 +290,26 @@ public class ZlibClient <: Resource & ToString {
         sitesValue.setCustomUrl(url)
     }
 
+    /**
+     * 手动替换种子站地址（空串表示关闭自动换站）。
+     *
+     * 与 [setCustomSite] 的区别：`setCustomSite` 改的是**当前使用的站**，
+     * 这里改的是**换站时去问谁**。改了种子站之后，下次请求失败触发的
+     * 自动换站、或手动 `refreshSite()`，都会用这个新地址。
+     *
+     * 入参会被规范化（补协议、去掉尾部斜杠）；传空串则清空种子站，
+     * 自动换站随之失效。持久化场景请把地址也存一份，下次启动走
+     * `create(seedUrl: ...)`。
+     */
+    public func setSeedUrl(seed: String): Unit {
+        sitesValue.setSeedUrl(seed)
+    }
+
+    /** 当前种子站地址；空串表示未配置（自动换站不可用）。 */
+    public func seedUrl(): String {
+        sitesValue.seedUrl()
+    }
+
     /** 当前实际使用的站点地址。 */
     public func currentSiteUrl(): String {
         sitesValue.customUrl()
@@ -727,16 +747,25 @@ public class ZlibClient <: Resource & ToString {
         entry
     }
 
-    /** 把 ZlibError 的底层 cause 压成一行，便于日志定位（原始异常可能是 HttpError）。 */
+    /**
+     * 把 ZlibError 压成一行，便于日志定位。
+     *
+     * 错误自身的信息**必须先打出来**：`cause` 为空时（服务端返回
+     * `success=0`、或直接构造的 `ZlibError` 都不会挂 cause），
+     * 只看 cause 会得到 `none`，等于把真正的失败原因丢掉了。
+     *
+     * 输出形如：`kind=api message="..." cause=HttpError(...)`。
+     */
     private func describeCause(err: ZlibError): String {
+        let head = "kind=${err.kind} message=\"${err.message}\""
         match (err.cause) {
             case Some(value) =>
                 match (value) {
-                    case http: HttpError => "HttpError(retryable=${http.isRetryable()})" +
+                    case http: HttpError => "${head} cause=HttpError(retryable=${http.isRetryable()})" +
                         " ${http.describe()}"
-                    case other: Exception => "Exception ${other.message}"
+                    case other: Exception => "${head} cause=Exception ${other.message}"
                 }
-            case None => "none"
+            case None => head
         }
     }
 

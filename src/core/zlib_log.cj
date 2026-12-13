@@ -238,6 +238,36 @@ public class ZlibLogger <: Logger {
     }
 
     /**
+     * 用具名参数配置每一段显不显示——本类推荐的配置入口。
+     *
+     * ```cangjie
+     * ZlibLogger.configure(time: true, library: true, module: true, level: true)  // 全开
+     * ZlibLogger.configure(time: false, library: true, module: true, level: true) // 去掉时间
+     * ZlibLogger.configure(time: false, library: false, module: false, level: false) // 纯消息
+     * ```
+     *
+     * 与直接写 `fields` 等价，但不用记位掩码；四个参数都必填，避免「漏写一个
+     * 就以为是默认开着」的误读。
+     */
+    public static func configure(time!: Bool, library!: Bool, module!: Bool,
+        level!: Bool): Unit {
+        var value: UInt8 = LogField.NONE
+        if (time) {
+            value |= LogField.TIME
+        }
+        if (library) {
+            value |= LogField.LIBRARY
+        }
+        if (module) {
+            value |= LogField.MODULE
+        }
+        if (level) {
+            value |= LogField.LEVEL
+        }
+        currentFields = value
+    }
+
+    /**
      * 日志写到哪。给一个 `OutputStream` 即可。
      *
      * **所有权归调用方**：库不关它、也不替它缓冲。

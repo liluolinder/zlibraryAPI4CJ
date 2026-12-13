@@ -21,11 +21,11 @@ import std.collection.*
  * 派生客户端用 `ZlibClient.withCredential`，不要修改已有客户端的凭证。
  */
 public class ZlibCredential <: ToString {
-    /** 账号 id（`remix_userid`）。用字符串保存，避免服务端偶发返回字符串时丢信息。 */
-    public let userId: String
-    /** 账号密钥（`remix_userkey`）。视为密码，不要打日志。 */
-    public let userKey: String
-    /** 站点语言（`zh` / `en` / `de` …）。 */
+        /** 账号 id（`remix_userid`）。用字符串保存，避免服务端偶发返回字符串时丢信息。 */
+        public let userId: String
+        /** 账号密钥（`remix_userkey`）。视为密码，不要打日志。 */
+        public let userKey: String
+        /** 站点语言（`zh` / `en` / `de` …）。 */
     public let siteLanguage: String
 
     public init(userId!: String = "", userKey!: String = "",
