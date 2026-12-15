@@ -54,9 +54,15 @@ public class UserApi {
      * @param page 页码，从 1 开始
      * @param limit 每页条数
      */
-    public static func saved(client: ZlibClient, order!: ?String = None, page!: Int64 = 1,
+    public static func saved(client: ZlibClient, order!: ?String = "date", page!: Int64 = 1,
         limit!: Int64 = 20): BookPage {
-        bookPageOf(client, SAVED_PATH, order, page, limit)
+        let result = bookPageOf(client, SAVED_PATH, order, page, limit)
+        // 收藏列表接口的条目都来自「我的收藏」，部分响应不带 _isUserSavedBook，
+        // 这里统一补成 true，详情页心形按钮才能正确显示已收藏
+        for (book in result.books) {
+            book.isUserSavedBook = Some(true)
+        }
+        result
     }
 
     /**

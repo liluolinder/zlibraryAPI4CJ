@@ -78,6 +78,7 @@ class BooklistDecodeTest {
         @Expect(readlist.favoritesCount, 79)
         @Expect(readlist.publicReadlist, true)
         @Expect(readlist.link, "/booklist/36258/31302b/btss-recommendations.html")
+        @Expect(readlist.hash, "31302b")
         @Expect(readlist.ownerName(page), "brunaaardp")
         @Expect(page.owners.size, 1)
         @Expect(page.owners.get("10224915").isSome(), true)
@@ -93,6 +94,17 @@ class BooklistDecodeTest {
         @Expect(books[0].id, 5730292)
         @Expect(books[0].title, "Almond")
         @Expect(books[0].coverUrl, "https://example.org/covers/almond.jpg")
+    }
+
+    @TestCase
+    func testExtractBooklistHash(): Unit {
+        @Expect(extractBooklistHash(
+            "/booklist/28054/6ab9c5/%E4%B8%AD%E4%BF%A1%E5%87%BA%E7%89%88.html"), "6ab9c5")
+        @Expect(extractBooklistHash(
+            "https://zh.merry101.ru/booklist/28054/6ab9c5/%E4%B8%AD%E4%BF%A1%E5%87%BA%E7%89%88.html?foo=bar"),
+            "6ab9c5")
+        @Expect(extractBooklistHash("/booklist/28054/"), "")
+        @Expect(extractBooklistHash(""), "")
     }
 
     @TestCase

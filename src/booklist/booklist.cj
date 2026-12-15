@@ -54,14 +54,34 @@ public class BooklistApi {
     /**
      * 某个书单里的书。
      *
-     * 接口：`POST /papi/booklist/{readlistId}/get-books/{page}`，表单 `page=…`。
+     * 接口：`POST /papi/booklist/{readlistId}/get-books/{page}?order=date_saved&searchQuery=&hash=…`
+     * 其中 `hash` 从书单信息的 `link`（`/booklist/{id}/{hash}/{slug}.html`）提取，且必须携带。
      *
+     * @param readlistId 书单 id
+     * @param hash 书单 hash（来自 `readlist.hash` / `extractBooklistHash(readlist.link)`）
+     * @param page 页码（从 1 开始）
+     * @param order 排序，默认 `date_saved`
+     * @param searchQuery 书单内搜索关键词，空串表示不过滤
      * @return 书籍页（每本按 `BookInfo` 解码，含分页信息）
      */
-    public static func books(client: ZlibClient, readlistId: Int64,
-        page!: Int64 = 1): BooklistBooksPage {
-        let root = client.postPapiFormJson("/booklist/${readlistId}/get-books/${page}",
-            [("page", "${page}")])
+    public static func books(client: ZlibClient, readlistId: Int64, hash!: String,
+        page!: Int64 = 1, order!: String = "date_saved",
+        searchQuery!: String = ""): BooklistBooksPage {
+        if (hash.trimAscii().isEmpty()) {
+            throw ZlibError.apiFailure("/booklist/${readlistId}/get-books/${page}",
+                "获取书单书籍必须提供书单 hash")
+        }
+        let query = ArrayList<(String, String)>()
+        query.add(("order", order))
+        query.add(("searchQuery", searchQuery))
+        query.add(("hash", hash))
+        let path = withQuery("/booklist/${readlistId}/get-books/${page}", query.toArray())
+        let form = ArrayList<(String, String)>()
+        form.add(("page", "${page}"))
+        form.add(("order", order))
+        form.add(("searchQuery", searchQuery))
+        form.add(("hash", hash))
+        let root = client.postPapiFormJson(path, form.toArray())
         BooklistBooksPage.fromRoot(root)
     }
 }

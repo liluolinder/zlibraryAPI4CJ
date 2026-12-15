@@ -210,11 +210,14 @@ public class ZlibSites {
         let listeners = synchronized(mutex) {
             siteChangeListeners.toArray()
         }
+        let log = ZlibLogger.forModule("site")
+        log.info("站点变化，通知监听器", ("old", oldUrl), ("new", newUrl), ("count", "${listeners.size}"))
         for (entry in listeners) {
             try {
                 entry[1](oldUrl, newUrl)
-            } catch (_: Exception) {
-                // 监听器自己的异常不能影响换站主流程
+            } catch (err: Exception) {
+                // 监听器自己的异常不能影响换站主流程，但必须留下日志便于定位
+                log.warn("站点变化监听器执行失败", ("reason", err.message))
             }
         }
     }

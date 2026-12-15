@@ -1158,7 +1158,7 @@ try {
 | `InfoApi.domains(client)` | GET | `/info/domains` | 否 | `JsonObject` |
 | `BooklistApi.list(client, page!, order!, searchQuery!, color!, access!)` | GET | `/papi/booklist/get-page/{page}` | 否 | `BooklistPage` |
 | `BooklistApi.my(client, page!, order!, searchQuery!)` | GET | `/papi/booklist/get-page/{page}?access=private` | 需要 | `BooklistPage` |
-| `BooklistApi.books(client, readlistId, page!)` | POST | `/papi/booklist/{id}/get-books/{page}` | 否 | `BooklistBooksPage` |
+| `BooklistApi.books(client, readlistId, hash!, page!, order!, searchQuery!)` | POST | `/papi/booklist/{id}/get-books/{page}?order=…&searchQuery=…&hash=…` | 否 | `BooklistBooksPage` |
 | `CommentApi.book(client, bookId, offset!)` | GET | `/papi/comments/book/{id}/{offset}` | 否 | `BookCommentsPage` |
 | `CommentApi.booklist(client, readlistId, offset!)` | GET | `/papi/comments/booklist/{id}/{offset}` | 否 | `BookCommentsPage` |
 | `InfoApi.plans(client, switchLanguage!)` | GET | `/info/plans` | 否 | `JsonObject` |
@@ -2205,8 +2205,11 @@ for (readlist in page.readlists) {
 println("下一页页码：${page.nextPage}") // 0 表示没有更多
 
 // 2) 书单里的书（分页；字段与 BookInfo 一致）
+// 新接口必须携带 hash；Readlist.hash 会自动从 link（/booklist/{id}/{hash}/{slug}.html）提取
 if (!page.readlists.isEmpty()) {
-    let books = BooklistApi.books(client, page.readlists[0].id, page: 1)
+    let readlist = page.readlists[0]
+    let books = BooklistApi.books(client, readlist.id, hash: readlist.hash, page: 1,
+        order: "date_saved", searchQuery: "")
     println("共 ${books.totalItems} 本，当前第 ${books.current}/${books.totalPages} 页")
     for (book in books.books) {
         println("${book.title} / ${book.author} / ${book.extension}")

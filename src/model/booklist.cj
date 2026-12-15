@@ -5,6 +5,30 @@ import stdx.encoding.json.*
 import zlibraryAPI4CJ.core.*
 
 /**
+ * 从书单页相对/绝对地址提取书单 hash。
+ * 支持 `/booklist/{id}/{hash}/{slug}.html` 以及带域名的完整地址、查询参数。
+ */
+public func extractBooklistHash(link: String): String {
+    if (link.isEmpty()) {
+        return ""
+    }
+    let withoutQuery = link.split("?")[0].split("#")[0]
+    let parts = withoutQuery.split("/")
+    let clean = ArrayList<String>()
+    for (part in parts) {
+        if (part != "") {
+            clean.add(part)
+        }
+    }
+    for (i in 0..clean.size) {
+        if (i + 2 < clean.size && clean[i] == "booklist") {
+            return clean[i + 2]
+        }
+    }
+    ""
+}
+
+/**
  * 书单（readlist）作者/所有者。
  *
  * papi 的书单列表响应把作者信息放在根对象的 `readlistsOwners` 里（按 user id 索引），
@@ -99,6 +123,8 @@ public class Readlist <: ToString {
     public var dateUpdated: String = ""
     /** 书单页相对地址（`/booklist/{id}/{hash}/{slug}.html`）。 */
     public var link: String = ""
+    /** 从 link 中提取的书单 hash，获取书单书籍时必须携带。 */
+    public var hash: String = ""
 
     public static func fromJsonObject(obj: JsonObject): Readlist {
         let readlist = Readlist()
@@ -118,6 +144,7 @@ public class Readlist <: ToString {
         readlist.date = readString(obj, "date")
         readlist.dateUpdated = readString(obj, "date_updated")
         readlist.link = readString(obj, "link")
+        readlist.hash = extractBooklistHash(readlist.link)
         readlist
     }
 
@@ -199,7 +226,7 @@ public class BooklistPage <: ToString {
 /**
  * 书单里的书籍页。
  *
- * 端点为 `POST /papi/booklist/{id}/get-books/{page}`；每本书包在
+ * 端点为 `POST /papi/booklist/{id}/get-books/{page}?order=...&searchQuery=...&hash=...`；每本书包在
  * `{"book": {...}}` 里，与 eapi 的 `BookInfo` 字段一致。
  * `pagination` 字段与 eapi 分页同名同义。
  */
