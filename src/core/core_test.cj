@@ -53,6 +53,20 @@ class ZlibHostTest {
 }
 
 @Test
+class NavigationHeadersTest {
+    @TestCase
+    func testApplyNavigationHeaders(): Unit {
+        let headers = Headers()
+        applyNavigationHeaders(headers)
+        @Expect(headers.firstOr("sec-fetch-dest", ""), "document")
+        @Expect(headers.firstOr("sec-fetch-mode", ""), "navigate")
+        @Expect(headers.firstOr("sec-fetch-site", ""), "none")
+        @Expect(headers.firstOr("upgrade-insecure-requests", ""), "1")
+        @Expect(headers.firstOr("source", ""), "android")
+    }
+}
+
+@Test
 class ZlibCredentialTest {
     @TestCase
     func testAnonymous(): Unit {

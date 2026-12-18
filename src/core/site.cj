@@ -582,6 +582,7 @@ public func fetchSeedDomains(seedUrl: String): Array<String> {
         headers.set("User-Agent", seedUserAgent())
         headers.set("Accept", "application/json, text/plain, */*")
         headers.set("Referer", host.origin)
+        applyNavigationHeaders(headers)
         let response = client.get("${host.eapi}/info/domains", headers: headers)
         if (response.ok) {
             body = response.text()

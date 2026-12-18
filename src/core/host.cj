@@ -136,7 +136,9 @@ public func probeSite(url: String, timeoutSeconds!: Int64 = 10): ZlibProbe {
         .build()
     var result = ZlibProbe(url, 0, "")
     try {
-        let response = client.head(url)
+        let headers = Headers()
+        applyNavigationHeaders(headers)
+        let response = client.head(url, headers: headers)
         var location = ""
         match (response.location) {
             case Some(value) => location = resolveLocation(url, value)

@@ -6,46 +6,59 @@ import zlibraryAPI4CJ.model.*
 /**
  * 书单模型单元测试。
  *
- * 样本取自 2026-11-11 真实 papi 响应（截断到单条），只验证离线可验证的
- * JSON 解码语义；网络请求由集成环境验证。
+ * 样本取自 2026-12-18 真实 papi 响应（截断到两条），只验证新版内嵌结构的
+ * 离线解码语义；网络请求由集成环境验证。
  */
 @Test
 class BooklistDecodeTest {
     private let PAGE_SAMPLE = """
 {
   "success": 1,
-  "nextPage": 3,
+  "nextPage": 2,
   "readlists": [
     {
-      "id": 36258,
-      "user_id": 10224915,
-      "title": "BTS's recommendations",
-      "description": "Books that the members have read",
-      "languages": "en",
-      "public": true,
-      "adult": false,
-      "editors_choice": false,
-      "views_count": 873,
-      "books_count": 7,
-      "favorites_count": 79,
-      "comments_count": 0,
+      "id": 13273,
+      "href": "/booklist/13273/d695c8/french-language-exercises.html",
+      "title": "French language - Exercises",
+      "author": "bingo",
+      "authorProfile": "/profile/4228744/761818",
+      "authorAvatar": "",
+      "quantity": "53",
+      "views": "17K",
+      "comments": "1",
+      "description": "Books of exercises",
       "color": 0,
-      "date_updated": "2026-11-11T01:11:52.000000Z",
-      "date": "2021-08-27T01:29:55.000000Z",
-      "link": "/booklist/36258/31302b/btss-recommendations.html"
+      "userId": 4228744,
+      "public": true,
+      "editorsChoice": true,
+      "books": [
+        {"id": 675970, "title": "Practice Makes Perfect: Complete French Grammar",
+         "author": "Annie Heminway",
+         "coverUrl": "https://example.org/covers/french.jpg",
+         "link": "/book/jyk9BEJd3M/practice-makes-perfect-complete-french-grammar.html"},
+        {"id": 675971, "title": "Second preview", "author": "Another",
+         "coverUrl": "https://example.org/covers/second.jpg",
+         "link": "/book/second.html"}
+      ]
+    },
+    {
+      "id": 164993,
+      "href": "/booklist/164993/530b43/arts-crafts-making-things-1.html",
+      "title": "Arts * Crafts",
+      "author": "irishd1988",
+      "authorProfile": "/profile/2032/bd44a1",
+      "authorAvatar": "https://example.org/avatar.jpg",
+      "quantity": "1K",
+      "views": "1.2K",
+      "comments": "999+",
+      "description": "",
+      "color": 2,
+      "userId": 2032,
+      "public": true,
+      "editorsChoice": false,
+      "books": []
     }
-  ],
-  "readlistsOwners": {
-    "10224915": {"id": 10224915, "link": "/profile/10224915/9d31a8", "name": "brunaaardp", "avatar": ""}
-  },
-  "booksGrouped": {
-    "36258": [
-      {"id": 5730292, "title": "Almond", "author": "Won-pyung Sohn", "cover": "a.jpg",
-       "storage": "userbooks", "identifier": "9780062961372", "language": "english",
-       "link": "/book/PxGOjl0qxG/almond.html",
-       "coverUrl": "https://example.org/covers/almond.jpg"}
-    ]
-  }
+  ]
 }
 """
 
@@ -69,31 +82,52 @@ class BooklistDecodeTest {
     @TestCase
     func testBooklistPageDecode(): Unit {
         let page = BooklistPage.fromRoot(parseJsonObject(PAGE_SAMPLE))
-        @Expect(page.readlists.size, 1)
-        @Expect(page.nextPage, 3)
-        let readlist = page.readlists[0]
-        @Expect(readlist.id, 36258)
-        @Expect(readlist.title, "BTS's recommendations")
-        @Expect(readlist.booksCount, 7)
-        @Expect(readlist.favoritesCount, 79)
-        @Expect(readlist.publicReadlist, true)
-        @Expect(readlist.link, "/booklist/36258/31302b/btss-recommendations.html")
-        @Expect(readlist.hash, "31302b")
-        @Expect(readlist.ownerName(page), "brunaaardp")
-        @Expect(page.owners.size, 1)
-        @Expect(page.owners.get("10224915").isSome(), true)
+        @Expect(page.readlists.size, 2)
+        @Expect(page.nextPage, 2)
+        let first = page.readlists[0]
+        @Expect(first.id, 13273)
+        @Expect(first.userId, 4228744)
+        @Expect(first.title, "French language - Exercises")
+        @Expect(first.description, "Books of exercises")
+        @Expect(first.author, "bingo")
+        @Expect(first.authorProfile, "/profile/4228744/761818")
+        @Expect(first.link, "/booklist/13273/d695c8/french-language-exercises.html")
+        @Expect(first.hash, "d695c8")
+        @Expect(first.booksCount, 53)
+        @Expect(first.viewsCount, 17000)
+        @Expect(first.commentsCount, 1)
+        @Expect(first.editorsChoice, true)
+        @Expect(first.publicReadlist, true)
+        @Expect(first.previews.size, 1)
+        @Expect(first.previews.get("13273").isSome(), true)
+        @Expect(first.previews.get("13273").getOrThrow().size, 2)
+        @Expect(first.previews.get("13273").getOrThrow()[0].title,
+            "Practice Makes Perfect: Complete French Grammar")
+        @Expect(page.previews.size, 1)
+        let second = page.readlists[1]
+        @Expect(second.author, "irishd1988")
+        @Expect(second.authorAvatar, "https://example.org/avatar.jpg")
+        @Expect(second.booksCount, 1000)
+        @Expect(second.viewsCount, 1200)
+        @Expect(second.commentsCount, 999)
+        @Expect(second.color, 2)
+        @Expect(second.editorsChoice, false)
+        @Expect(second.previews.size, 0)
+        @Expect(page.previewOf(164993).isNone(), true)
     }
 
     @TestCase
     func testBooklistPreviewDecode(): Unit {
         let page = BooklistPage.fromRoot(parseJsonObject(PAGE_SAMPLE))
-        let previews = page.previewOf(36258)
+        let previews = page.previewOf(13273)
         @Expect(previews.isSome(), true)
         let books = previews.getOrThrow()
-        @Expect(books.size, 1)
-        @Expect(books[0].id, 5730292)
-        @Expect(books[0].title, "Almond")
-        @Expect(books[0].coverUrl, "https://example.org/covers/almond.jpg")
+        @Expect(books.size, 2)
+        @Expect(books[0].id, 675970)
+        @Expect(books[0].title, "Practice Makes Perfect: Complete French Grammar")
+        @Expect(books[0].author, "Annie Heminway")
+        @Expect(books[0].coverUrl, "https://example.org/covers/french.jpg")
+        @Expect(books[0].link, "/book/jyk9BEJd3M/practice-makes-perfect-complete-french-grammar.html")
     }
 
     @TestCase

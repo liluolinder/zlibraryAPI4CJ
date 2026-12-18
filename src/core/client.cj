@@ -864,6 +864,7 @@ public class ZlibClient <: Resource & ToString {
         for (pair in credentialValue.toRequestHeaders()) {
             headers.set(pair[0], pair[1])
         }
+        applyNavigationHeaders(headers)
         headers
     }
 
@@ -873,6 +874,7 @@ public class ZlibClient <: Resource & ToString {
         headers.set("User-Agent", configValue.userAgent)
         headers.set("Accept", "*/*")
         headers.set("Referer", host.origin)
+        applyNavigationHeaders(headers)
         headers
     }
 
@@ -889,6 +891,20 @@ public class ZlibClient <: Resource & ToString {
         "ZlibClient(login=${credentialValue.isLoggedIn}, site=${sitesValue.customUrl()}, " +
             "closed=${closedFlag})"
     }
+}
+
+/**
+ * 给 Z-Library 的所有 HTTP 请求补上浏览器导航与 Android 来源请求头。
+ *
+ * API（eapi/papi）、下载/封面、种子站域名查询和站点探测共用这一份实现，
+ * 避免书单等接口因缺少请求头被站点按不同策略响应。
+ */
+internal func applyNavigationHeaders(headers: Headers): Unit {
+    headers.set("sec-fetch-dest", "document")
+    headers.set("sec-fetch-mode", "navigate")
+    headers.set("sec-fetch-site", "none")
+    headers.set("upgrade-insecure-requests", "1")
+    headers.set("source", "android")
 }
 
 /**
